@@ -1,0 +1,101 @@
+services:
+
+  mariadb:
+    image: dhi.io/mariadb:CAMBIAR_TAG          # pon aquí el tag runtime (sin -dev)
+    restart: always
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
+      MARIADB_DATABASE: ${MARIADB_DATABASE}
+      MARIADB_USER: ${MARIADB_USER}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD}
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  wordpress:
+    image: dhi.io/wordpress:6.9                  # comprueba el tag en el catálogo
+    restart: always
+    environment:
+      WORDPRESS_DB_HOST: mariadb
+      WORDPRESS_DB_NAME: ${MARIADB_DATABASE}
+      WORDPRESS_DB_USER: ${MARIADB_USER}
+      WORDPRESS_DB_PASSWORD: ${MARIADB_PASSWORD}
+    volumes:
+      - wordpress_data:/var/www/html
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    networks:
+      - frontend-network
+      - backend-network
+
+  nginx-wordpress:
+    image: dhi.io/nginx:1
+    restart: always
+    volumes:
+      - wordpress_data:/var/www/html:ro
+      - ./nginx/wordpress.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - wordpress
+    networks:
+      - frontend-network
+
+  phpmyadmin:
+    image: dhi.io/phpmyadmin:CAMBIAR_TAG       # pon aquí el tag runtime (sin -dev)
+    restart: always
+    environment:
+      PMA_HOST: mariadb
+    volumes:
+      - phpmyadmin_data:/var/www/html
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    networks:
+      - frontend-network
+      - backend-network
+
+  nginx-phpmyadmin:
+    image: dhi.io/nginx:1
+    restart: always
+    ports:
+      - "8080:8080"
+    volumes:
+      - phpmyadmin_data:/var/www/html:ro
+      - ./nginx/phpmyadmin.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - phpmyadmin
+    networks:
+      - frontend-network
+
+  https-portal:
+    image: steveltn/https-portal:1
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAINS: '${DOMAIN} -> http://nginx-wordpress:80'
+      STAGE: 'production'
+    volumes:
+      - https_portal_data:/var/lib/https-portal
+    depends_on:
+      - nginx-wordpress
+    networks:
+      - frontend-network
+
+volumes:
+  mariadb_data:
+  wordpress_data:
+  phpmyadmin_data:
+  https_portal_data:
+
+networks:
+  frontend-network:
+  backend-network:
