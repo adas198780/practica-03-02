@@ -1,13 +1,10 @@
 services:
 
   mariadb:
-    image: dhi.io/mariadb:CAMBIAR_TAG          # pon aquí el tag runtime (sin -dev)
+    image: dhi.io/mariadb:13.2
     restart: always
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
-      MARIADB_DATABASE: ${MARIADB_DATABASE}
-      MARIADB_USER: ${MARIADB_USER}
-      MARIADB_PASSWORD: ${MARIADB_PASSWORD}
     volumes:
       - mariadb_data:/var/lib/mysql
     networks:
@@ -19,8 +16,24 @@ services:
       retries: 10
       start_period: 30s
 
+  db-init:
+    image: dhi.io/mariadb:13.2
+    restart: "no"
+    entrypoint: ["mariadb"]
+    command:
+      - "-hmariadb"
+      - "-uroot"
+      - "-p${MARIADB_ROOT_PASSWORD}"
+      - "-e"
+      - "CREATE DATABASE IF NOT EXISTS ${MARIADB_DATABASE}; CREATE USER IF NOT EXISTS '${MARIADB_USER}'@'%' IDENTIFIED BY '${MARIADB_PASSWORD}'; GRANT ALL PRIVILEGES ON ${MARIADB_DATABASE}.* TO '${MARIADB_USER}'@'%'; DELETE FROM mysql.global_priv WHERE User=''; DROP DATABASE IF EXISTS test; FLUSH PRIVILEGES;"
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    networks:
+      - backend-network
+
   wordpress:
-    image: dhi.io/wordpress:6.9                  # comprueba el tag en el catálogo
+    image: dhi.io/wordpress:7.1-php8.4-fpm
     restart: always
     environment:
       WORDPRESS_DB_HOST: mariadb
@@ -30,8 +43,8 @@ services:
     volumes:
       - wordpress_data:/var/www/html
     depends_on:
-      mariadb:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     networks:
       - frontend-network
       - backend-network
@@ -48,15 +61,15 @@ services:
       - frontend-network
 
   phpmyadmin:
-    image: dhi.io/phpmyadmin:CAMBIAR_TAG       # pon aquí el tag runtime (sin -dev)
+    image: dhi.io/phpmyadmin:5.2-php-fpm
     restart: always
     environment:
       PMA_HOST: mariadb
     volumes:
       - phpmyadmin_data:/var/www/html
     depends_on:
-      mariadb:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
     networks:
       - frontend-network
       - backend-network
